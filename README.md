@@ -10,9 +10,13 @@ This project is being extended for the **AI-Based Fake Identity & Document Scree
 - per-field OCR confidence and evidence regions; quality warnings are advisory for generic identity documents;
 - downloaded training resources under `model-work/datasets/external/`: KYC image/text samples for document routing, synthetic profiles for safe format tests, and synthetic Indian PII text for redaction evaluation.
 
-### Model-training approach
+### Model training
 
-The KYC image dataset is used for **document-type/layout routing** only. A lightweight classifier should first select Aadhaar/PAN/passport/voter-ID extraction rules, then OCR reads fields and deterministic validators check their structure. The synthetic profile dataset supplies safe PAN/Aadhaar-format test values; the PII benchmark validates redaction after OCR. None of these datasets provides verified genuine-versus-forged labels, so the app does not claim that an image is “100% original”. Authenticity requires authorised issuer verification plus a separately consented, labelled tamper dataset.
+The repository includes a trained **document-type/layout router** at `backend/models/document_type_hog.joblib`. It uses a grayscale page-layout thumbnail, HSV colour histograms, and multinomial logistic regression. It was trained on 2,400 synthetic KYC images (Aadhaar, PAN, passport, election card, visa) and evaluated on 600 held-out synthetic images; the reproducible run and metrics are in `model-work/training/train_document_classifier.py` and `model-work/evaluation/document_classifier_metrics.json`.
+
+This result is deliberately **not** presented as real-world accuracy: the synthetic page styles do not match every real document. The model is therefore disabled for real uploads by default (`IDS_ENABLE_SYNTHETIC_LAYOUT_ROUTER=false`); OCR markers and deterministic PAN/Aadhaar validators remain the production routing path. Enable it only after retraining and validating it with authorised, real, representative images.
+
+The synthetic profile dataset supplies safe PAN/Aadhaar-format test values; the PII benchmark validates redaction after OCR. None of these datasets provides verified genuine-versus-forged labels, so the app does not claim that an image is “100% original”. Authenticity requires authorised issuer verification plus a separately consented, labelled tamper dataset.
 
 A **decision-support** tool for document officers. It reads a passport data page, validates it, shows *exactly* what it found and what it could not check, and hands the case to a human. It never accepts, refuses or accuses on its own.
 

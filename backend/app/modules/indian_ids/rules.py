@@ -19,13 +19,17 @@ def _verhoeff(value: str) -> bool:
     return c == 0
 
 
-def classify(text: str) -> str:
+def classify(text: str, visual_prediction: tuple[str, float] | None = None) -> str:
     t = text.upper()
     if "INCOME TAX" in t or "PERMANENT ACCOUNT" in t or PAN.search(t): return "PAN card"
     if "AADHAAR" in t or "AADHAR" in t or "UNIQUE IDENTIFICATION" in t or any(_verhoeff(re.sub(r"\D", "", x)) for x in AADHAAR.findall(t)): return "Aadhaar"
     if "PASSPORT" in t or "P<" in t: return "Passport"
     if "ELECTION" in t or "VOTER" in t: return "Voter ID"
     if "DRIVING" in t and "LICENCE" in t: return "Driving licence"
+    # The trained synthetic-layout model is fallback-only. OCR markers remain
+    # more trustworthy on real documents, and weak visual guesses are ignored.
+    if visual_prediction and visual_prediction[1] >= 0.85:
+        return visual_prediction[0]
     return "Unknown identity document"
 
 
@@ -68,10 +72,13 @@ def extract_identity_fields(lines: list[object], document_type: str) -> list[tup
     return list(best.values())
 
 
-def checks(text: str, document_type: str) -> list[Check]:
+def checks(text: str, document_type: str, visual_prediction: tuple[str, float] | None = None) -> list[Check]:
     upper = text.upper()
+    route_source = "OCR markers"
+    if visual_prediction and document_type == visual_prediction[0] and not any(marker in upper for marker in ("INCOME TAX", "PERMANENT ACCOUNT", "AADHAAR", "AADHAR", "PASSPORT", "ELECTION", "VOTER")):
+        route_source = f"trained synthetic-layout model ({visual_prediction[1]:.0%} confidence)"
     out = [Check("document_type", "classification", CONSISTENCY, "Document type", Status.PASS if document_type != "Unknown identity document" else Status.INCONCLUSIVE,
-                 f"Classified as {document_type}. Classification is an OCR-based routing aid, not authenticity proof.", "indian-id-rules")]
+                 f"Classified as {document_type} using {route_source}. This is a routing aid, not authenticity proof.", "indian-id-rules")]
     pans = PAN.findall(upper)
     aadhaars = [re.sub(r"\D", "", v) for v in AADHAAR.findall(upper)]
     if document_type == "PAN card":

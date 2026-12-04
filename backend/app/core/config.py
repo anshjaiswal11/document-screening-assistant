@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Demo only: pause between pipeline stages so progress is visible on screen
     demo_step_delay: float = 0.5
     jobs_backend: str = "background"  # background | celery (future)
+    # The included visual router was trained only on synthetic layouts. Keep it
+    # off for real uploads unless it has been retrained and validated locally.
+    enable_synthetic_layout_router: bool = False
 
 
 @lru_cache

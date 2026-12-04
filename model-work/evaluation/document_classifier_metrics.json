@@ -1,0 +1,60 @@
+{
+  "model": "grayscale layout thumbnail + HSV histogram + logistic regression",
+  "purpose": "document-type routing only; not authenticity verification",
+  "dataset": "Jwalit/kyc-document-extraction-vlm (synthetic)",
+  "train_examples": 2400,
+  "test_examples": 600,
+  "class_counts": {
+    "aadhaar_card": 600,
+    "pan_card": 600,
+    "passport": 600,
+    "visa": 600,
+    "election_card": 600
+  },
+  "accuracy": 1.0,
+  "classification_report": {
+    "aadhaar_card": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 120.0
+    },
+    "pan_card": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 120.0
+    },
+    "passport": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 120.0
+    },
+    "election_card": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 120.0
+    },
+    "visa": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 120.0
+    },
+    "accuracy": 1.0,
+    "macro avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 600.0
+    },
+    "weighted avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 600.0
+    }
+  }
+}

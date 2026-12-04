@@ -19,6 +19,7 @@ from app.database.models import (Document, ExtractedField, FaceCheck, ForensicFi
                                  ScreeningCase, ValidationResult)
 from app.database.session import SessionLocal
 from app.modules.classification import template as T
+from app.modules.classification import document_type_model
 from app.modules.face_verification.verifier import get_verifier
 from app.modules.forensics import ela
 from app.modules.indian_ids import rules as indian_ids
@@ -311,7 +312,8 @@ def _run(db: Session, case_id: str) -> None:
                               needs_review=f.confidence < rules["ocr"]["min_field_confidence"] or f.normalized is None))
     if unknown_template:
         generic_text = "\n".join(f.raw for f in page.viz)
-        generic_type = indian_ids.classify(generic_text)
+        visual_prediction = document_type_model.predict(rect.image) if get_settings().enable_synthetic_layout_router else None
+        generic_type = indian_ids.classify(generic_text, visual_prediction)
         for name, value, confidence, bbox in indian_ids.extract_identity_fields(page.viz, generic_type):
             db.add(ExtractedField(document_id=doc.id, field_name=name, source="VIZ", raw_value=value, normalized_value=value,
                                   confidence=round(confidence, 4), bounding_box=bbox, engine=ocr.ENGINE_NAME, engine_version=ev,
@@ -331,9 +333,10 @@ def _run(db: Session, case_id: str) -> None:
     steps.start("validation")
     if unknown_template:
         generic_text = "\n".join(f.raw for f in page.viz)
-        case.document_type = indian_ids.classify(generic_text)
+        visual_prediction = document_type_model.predict(rect.image) if get_settings().enable_synthetic_layout_router else None
+        case.document_type = indian_ids.classify(generic_text, visual_prediction)
         mrz = parse_effective_mrz(effective_views(doc)[1])
-        checks = indian_ids.checks(generic_text, case.document_type)
+        checks = indian_ids.checks(generic_text, case.document_type, visual_prediction)
         if mrz:
             checks += V.mrz_checks(mrz, effective_views(doc)[2], [], rules)
         else:

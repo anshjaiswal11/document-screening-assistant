@@ -6,8 +6,6 @@ import Dashboard from "./pages/Dashboard";
 import Cases from "./pages/Cases";
 import NewCase from "./pages/NewCase";
 import CaseDetail from "./pages/CaseDetail";
-import DemoLab from "./pages/DemoLab";
-import Evaluation from "./pages/Evaluation";
 import AuditLog from "./pages/AuditLog";
 import About from "./pages/About";
 import { Spinner } from "./ui";
@@ -23,8 +21,6 @@ export default function App() {
         <Route path="cases" element={<Cases />} />
         <Route path="cases/new" element={<NewCase />} />
         <Route path="cases/:id" element={<CaseDetail />} />
-        <Route path="demo" element={<DemoLab />} />
-        <Route path="evaluation" element={<Evaluation />} />
         <Route path="audit" element={<AuditLog />} />
         <Route path="about" element={<About />} />
         <Route path="*" element={<Navigate to="/" replace />} />

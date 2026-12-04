@@ -4,9 +4,17 @@ import pytest
 
 from app.modules.ocr_mrz.mrz import (LINE_LEN, build_td3, char_value, check_digit, correct_by_field_type,
                                      normalise_mrz_text, parse_td3)
+from app.modules.ocr_mrz import extract as E
 
 ICAO_L1 = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<"
 ICAO_L2 = "L898902C36UTO7408122F1204159ZE184226B<<<<<10"
+
+
+def test_generic_mrz_fallback_uses_two_long_ocr_lines(monkeypatch):
+    boxes = [E._Box(5, 20, 400, 40, ICAO_L1, .96), E._Box(5, 55, 400, 75, ICAO_L2, .94)]
+    monkeypatch.setattr(E, "detect_boxes", lambda _: boxes)
+    page = E.extract_mrz_any_layout(__import__("numpy").zeros((100, 500, 3), dtype="uint8"))
+    assert page.viz == [] and page.mrz_lines == [ICAO_L1, ICAO_L2] and page.mrz_conf == [.96, .94]
 
 
 def test_icao_specimen_check_digits():

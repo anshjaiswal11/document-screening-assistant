@@ -50,7 +50,7 @@ export default function FieldsMrz({ r, canEdit, reload }: { r: Results; canEdit:
     } catch (e: any) { toast("err", e.message); } finally { setBusy(false); }
   };
 
-  if (r.fields.length === 0) return <div className="empty card"><ScanText size={28} /><h4>No fields extracted</h4><p>OCR did not run for this capture (quality gate failed).</p></div>;
+  if (r.fields.length === 0) return <div className="empty card"><ScanText size={28} /><h4>No structured fields extracted</h4><p>Generic OCR could not identify a supported MRZ or template field. This requires officer review; it is not a document-quality verdict.</p></div>;
 
   return (
     <div className="col" style={{ gap: 18 }}>

@@ -73,7 +73,7 @@ export default function NewCase() {
             <li><CheckCircle2 size={15} /><span>OCR + <b>ICAO 9303 MRZ</b> parsing, cross-checks, date rules, baseline forensics.</span></li>
             <li><CheckCircle2 size={15} /><span>Unavailable or inconclusive checks are listed as such — <b>never as fraud signals</b>.</span></li>
           </ul>
-          <p className="muted" style={{ fontSize: 12.5, marginTop: 16 }}>Demo only: please upload synthetic documents. Don’t upload real people’s identity documents to this prototype. Need samples? Use the Demo lab.</p>
+          <p className="muted" style={{ fontSize: 12.5, marginTop: 16 }}>Use only documents you are authorised to process. Unknown issuer layouts receive MRZ-only validation and require officer review; a successful result does not authenticate a document.</p>
         </Card>
       </div>
     </div>

@@ -50,6 +50,7 @@ export interface Results {
     findings: { zone: string; status: string; z: number; region: number[]; message: string }[] };
   face: null | { quality: Status; comparison: Status; message: string; model_version: string };
   risk: Risk | null;
+  confidence: null | { level: "UNSUPPORTED" | "INSUFFICIENT" | "LIMITED" | "GOOD"; score: number | null; signal: "NO_SUPPORTED_CHECKS" | "INSUFFICIENT_EVIDENCE" | "POSSIBLE_TAMPER_OR_MISMATCH" | "REVIEW_NEEDED" | "NO_CONFIGURED_FINDINGS"; message: string; factors: string[]; model_version: string; disclaimer: string };
   reviews: { id: string; officer: string; outcome: string; rationale: string; reviewed_at: string }[];
   template?: { id: string; size: number[]; photo: number[]; stamp: number[]; mrz: number[]; fields: Record<string, number[]> };
 }

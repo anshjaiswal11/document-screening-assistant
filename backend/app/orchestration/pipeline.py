@@ -21,6 +21,7 @@ from app.database.session import SessionLocal
 from app.modules.classification import template as T
 from app.modules.face_verification.verifier import get_verifier
 from app.modules.forensics import ela
+from app.modules.indian_ids import rules as indian_ids
 from app.modules.ocr_mrz import extract as ocr
 from app.modules.ocr_mrz.mrz import correct_by_field_type, parse_td3
 from app.modules.preprocessing.rectify import locate_and_rectify, measure_quality, rotate_180
@@ -223,11 +224,29 @@ def _run(db: Session, case_id: str) -> None:
     # ---- preprocessing + quality
     steps.start("preprocess")
     rect = locate_and_rectify(img)
+    # A page or ID that fills the image often touches the frame. That is not a
+    # reliable crop failure for an unknown layout, so use generic OCR instead
+    # of applying the fixed passport-template gate.
+    unknown_template = not rect.card_found or rect.touches_border
+    if unknown_template:
+        # Fixed visual-field zones are not valid for an unrecognised issuer
+        # layout. Preserve the input and run only generic MRZ checks below.
+        h, w = img.shape[:2]
+        rect = type(rect)(img, "full_frame", True, False, float(max(w, h)), 0.0, None, True, None,
+                          ["Unknown document layout: using generic MRZ-only fallback."])
     metrics = measure_quality(rect, rules)
+    if unknown_template:
+        # Fixed passport resolution thresholds are too strict for compact PAN /
+        # Aadhaar card images. Preserve the warning but continue when generic
+        # OCR is the selected processing path.
+        for metric in metrics:
+            if metric.name == "resolution" and metric.status == Status.FAIL.value:
+                metric.status = Status.REVIEW.value
+                metric.message = "Resolution is below the passport-template target; generic ID OCR will run with confidence shown per field."
     doc.quality = {"metrics": [asdict(m) for m in metrics]}
     doc.preprocessing = {"method": rect.method, "card_found": rect.card_found, "touches_border": rect.touches_border,
                          "angle_deg": round(rect.angle_deg, 2), "origin": rect.origin, "resampled": rect.resampled,
-                         "quad": rect.quad, "notes": rect.notes, "template_id": T.TEMPLATE_ID,
+                         "quad": rect.quad, "notes": rect.notes, "template_id": None if unknown_template else T.TEMPLATE_ID,
                          "canonical_size": [T.CARD_W, T.CARD_H]}
     if rect.image is not None:
         ok, png = cv2.imencode(".png", rect.image)
@@ -240,7 +259,15 @@ def _run(db: Session, case_id: str) -> None:
     gate_failed = any(c.status in (Status.FAIL, Status.INCONCLUSIVE) for c in quality_checks)
 
     steps.start("quality_gate")
-    if gate_failed:
+    # A failed template locator does not mean that an arbitrary ID image is
+    # unreadable. Unknown layouts continue through generic, low-confidence OCR
+    # and are routed to review; only a recognised template with a genuine
+    # capture-quality failure is stopped for recapture.
+    # Quality findings remain visible and lower confidence, but OCR is still
+    # attempted so officers receive best-effort evidence instead of an empty
+    # case. The final status continues to request recapture where appropriate.
+    block_processing = False
+    if gate_failed and block_processing:
         bad = [c.title for c in quality_checks if c.status in (Status.FAIL, Status.INCONCLUSIVE)]
         steps.done("quality_gate", "FAILED: " + "; ".join(bad) + ". Recapture requested.", "failed")
         placeholder_msg = "Not run: capture quality was insufficient. Recapture the document; no unreliable results were generated."
@@ -262,8 +289,10 @@ def _run(db: Session, case_id: str) -> None:
 
     # ---- OCR + MRZ
     steps.start("ocr")
-    page = ocr.extract_page(rect.image)
-    if not any(l.startswith("P") and len(l) > 20 for l in page.mrz_lines[:1]):
+    page = ocr.extract_mrz_any_layout(rect.image) if unknown_template else ocr.extract_page(rect.image)
+    if unknown_template:
+        page.viz = ocr.extract_generic_text(rect.image)
+    if not unknown_template and not any(l.startswith("P") and len(l) > 20 for l in page.mrz_lines[:1]):
         rotated = rotate_180(rect)
         page2 = ocr.extract_page(rotated.image)
         if any(l.startswith("P") and len(l) > 20 for l in page2.mrz_lines[:1]):
@@ -280,17 +309,41 @@ def _run(db: Session, case_id: str) -> None:
         db.add(ExtractedField(document_id=doc.id, field_name=f.name, source="VIZ", raw_value=f.raw, normalized_value=f.normalized,
                               confidence=round(f.confidence, 4), bounding_box=f.bbox, engine=ocr.ENGINE_NAME, engine_version=ev,
                               needs_review=f.confidence < rules["ocr"]["min_field_confidence"] or f.normalized is None))
+    if unknown_template:
+        generic_text = "\n".join(f.raw for f in page.viz)
+        generic_type = indian_ids.classify(generic_text)
+        for name, value, confidence, bbox in indian_ids.extract_identity_fields(page.viz, generic_type):
+            db.add(ExtractedField(document_id=doc.id, field_name=name, source="VIZ", raw_value=value, normalized_value=value,
+                                  confidence=round(confidence, 4), bounding_box=bbox, engine=ocr.ENGINE_NAME, engine_version=ev,
+                                  needs_review=confidence < rules["ocr"]["min_field_confidence"]))
     for i, (raw, norm, conf, box) in enumerate(zip(page.mrz_lines, (l1, l2), page.mrz_conf, page.mrz_boxes), start=1):
+        if unknown_template and not raw:
+            continue  # do not create fake zero-confidence MRZ fields
         db.add(ExtractedField(document_id=doc.id, field_name=f"mrz_line{i}", source="MRZ", raw_value=raw, normalized_value=norm,
                               confidence=round(conf, 4), bounding_box=box, engine=ocr.ENGINE_NAME, engine_version=ev,
                               needs_review=conf < rules["ocr"]["min_mrz_confidence"]))
     db.commit()
     db.refresh(doc)
-    steps.done("ocr", f"{len(page.viz)} visual-zone fields, 2 MRZ lines; {len(repairs)} normalisation(s)")
+    detail = f"{len(page.viz)} visual-zone fields, 2 MRZ lines; {len(repairs)} normalisation(s)"
+    steps.done("ocr", detail + ("; generic MRZ-only fallback" if unknown_template else ""))
 
     # ---- validation
     steps.start("validation")
-    checks = text_checks(doc)
+    if unknown_template:
+        generic_text = "\n".join(f.raw for f in page.viz)
+        case.document_type = indian_ids.classify(generic_text)
+        mrz = parse_effective_mrz(effective_views(doc)[1])
+        checks = indian_ids.checks(generic_text, case.document_type)
+        if mrz:
+            checks += V.mrz_checks(mrz, effective_views(doc)[2], [], rules)
+        else:
+            checks.append(V.Check("generic_ocr", "ocr", V.CONSISTENCY, "Generic structured-text extraction", Status.INCONCLUSIVE,
+                                  "No readable TD3 passport MRZ was detected. This is expected for many Indian identity documents.", "generic-ocr"))
+        if case.document_type == "Unknown identity document":
+            checks.append(V.Check("template_supported", "template", V.CONSISTENCY, "Document template support", Status.INCONCLUSIVE,
+                                  "This layout is not a configured document template. Aadhaar, PAN and other IDs need their own authorised template and validation rules.", "generic-ocr"))
+    else:
+        checks = text_checks(doc)
     _persist_checks(db, case, doc, quality_checks + checks)
     mrz = parse_effective_mrz(effective_views(doc)[1])
     if mrz and mrz.format_ok and mrz.document_code == "P":

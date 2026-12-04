@@ -2,6 +2,10 @@ backend/.venv/
 frontend/node_modules/
 frontend/dist/
 data/
+model-work/datasets/external/
+*.log
+*-output.log
+*-error.log
 __pycache__/
 *.pyc
 .env

@@ -13,9 +13,12 @@ from app.storage.backend import get_storage, sha256_hex
 
 
 def next_case_number(db: Session) -> str:
-    n = (db.execute(select(func.count()).select_from(ScreeningCase)).scalar_one() or 0) + 1
     year = datetime.now(timezone.utc).year
-    return f"SC-{year}-{n:06d}"
+    prefix = f"SC-{year}-"
+    last = db.execute(select(ScreeningCase.case_number).where(ScreeningCase.case_number.like(f"{prefix}%"))
+                      .order_by(ScreeningCase.case_number.desc()).limit(1)).scalar_one_or_none()
+    n = int(last.rsplit("-", 1)[-1]) + 1 if last else 1
+    return f"{prefix}{n:06d}"
 
 
 def ingest_document(db: Session, case: ScreeningCase, data: bytes, filename: str, capture_source: str = "upload") -> Document:

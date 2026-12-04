@@ -16,3 +16,6 @@ scipy==1.17.1
 matplotlib==3.11.2
 pytest==9.2.0
 httpx==0.28.1
+huggingface_hub==0.36.0
+pandas==2.3.3
+pyarrow==18.1.0

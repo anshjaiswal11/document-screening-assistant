@@ -21,7 +21,6 @@ from app.modules.intake.validate import IntakeError
 from app.orchestration.pipeline import recompute_after_correction, run_pipeline
 from app.reporting.report import build_pdf
 from app.storage.backend import get_storage
-from app.synthetic import samples
 
 router = APIRouter(prefix="/api/v1")
 
@@ -274,44 +273,6 @@ def stats(user: User = Depends(require("case:read")), db: Session = Depends(get_
             "needs_attention": by_status.get("REVIEW_REQUIRED", 0) + by_status.get("RECAPTURE_REQUIRED", 0),
             "cases_with_unresolved": unresolved,
             "last_24h": db.execute(select(func.count()).select_from(ScreeningCase).where(ScreeningCase.created_at >= day)).scalar_one()}
-
-
-# ------------------------------------------------------------------ demo lab
-@router.get("/demo/samples")
-def demo_samples(user: User = Depends(current_user)):
-    return {"items": samples.catalogue()}
-
-
-@router.get("/demo/samples/{variant}/image")
-def demo_sample_image(variant: str, user: User = Depends(current_user)):
-    try:
-        b, _ = samples.sample_bytes(variant)
-    except KeyError:
-        raise HTTPException(404, "Unknown sample")
-    return Response(b, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
-
-
-@router.get("/demo/samples/{variant}/download")
-def demo_sample_download(variant: str, user: User = Depends(current_user)):
-    try:
-        b, _ = samples.sample_bytes(variant)
-    except KeyError:
-        raise HTTPException(404, "Unknown sample")
-    return Response(b, media_type="image/jpeg", headers={"Content-Disposition": f'attachment; filename="demo_{variant}.jpg"'})
-
-
-@router.post("/demo/samples/{variant}/submit", status_code=202)
-def demo_sample_submit(variant: str, request: Request, background: BackgroundTasks, user: User = Depends(require("case:create")),
-                       db: Session = Depends(get_db)):
-    try:
-        b, meta = samples.sample_bytes(variant)
-    except KeyError:
-        raise HTTPException(404, "Unknown sample")
-    case, doc = create_case(db, user, b, f"demo_{variant}.jpg", label=f"[DEMO] {meta['title']}", demo_flags=samples.flags_for(variant),
-                            capture_source="demo-sample")
-    log_event(db, user.display_name, "case.created", case.id, user.role, _req_id(request), {"sha256": doc.sha256, "demo_sample": variant})
-    _dispatch(background, case.id)
-    return {"case_id": case.id, "case_number": case.case_number, "status": "PROCESSING"}
 
 
 @router.get("/evaluation")

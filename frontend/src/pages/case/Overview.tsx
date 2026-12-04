@@ -21,8 +21,8 @@ export default function Overview({ r, go, canRecapture, onRecapture }: { r: Resu
       <div className="col" style={{ gap: 18 }}>
         {c.status === "RECAPTURE_REQUIRED" && (
           <div className="banner recap"><RefreshCcw size={22} />
-            <div style={{ flex: 1 }}><b>Recapture requested — analysis was not run</b>
-              <p>The capture quality was too low for reliable OCR, so no downstream results were generated rather than showing unreliable ones. {q.filter(m => m.status === "FAIL" || m.status === "INCONCLUSIVE").map(m => m.message).join(" ")}</p>
+            <div style={{ flex: 1 }}><b>Recapture requested — structured checks are limited</b>
+              <p>The capture could not support reliable template-based verification. {q.filter(m => m.status === "FAIL" || m.status === "INCONCLUSIVE").map(m => m.message).join(" ")}</p>
               {canRecapture && <button className="btn sm" style={{ marginTop: 10 }} onClick={onRecapture}><RefreshCcw size={13} />Attach a new capture</button>}
             </div>
           </div>
@@ -46,6 +46,17 @@ export default function Overview({ r, go, canRecapture, onRecapture }: { r: Resu
                 <p className="muted" style={{ margin: "8px 0 0", fontSize: 12.5 }}><ShieldCheck size={13} style={{ verticalAlign: -2 }} /> A prompt for human attention, not a fraud verdict. Policy: {risk.policy_version}</p>
               </div>
             </div>
+          </Card>
+        )}
+
+        {r.confidence && (
+          <Card title="Evidence confidence" icon={<Gauge size={16} />}>
+            <div className="row" style={{ alignItems: "baseline", gap: 14 }}>
+              <b style={{ fontSize: 26 }}>{r.confidence.score === null ? "—" : `${r.confidence.score}%`}</b>
+              <div><b>{r.confidence.level} evidence quality · {r.confidence.signal.replace(/_/g, " ")}</b><p style={{ margin: "4px 0 0" }}>{r.confidence.message}</p></div>
+            </div>
+            <ul className="rules" style={{ marginBottom: 8 }}>{r.confidence.factors.map(x => <li key={x}><span>{x}</span></li>)}</ul>
+            <small className="muted">{r.confidence.disclaimer}</small>
           </Card>
         )}
 

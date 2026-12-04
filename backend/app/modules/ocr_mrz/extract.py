@@ -163,3 +163,31 @@ def extract_page(img: np.ndarray) -> PageOcr:
         bxs.append([int(min(b.x0 for b in mine)), int(min(b.y0 for b in mine)),
                     int(max(b.x1 for b in mine) - min(b.x0 for b in mine)), int(max(b.y1 for b in mine) - min(b.y0 for b in mine))])
     return PageOcr(viz, lines, confs, bxs)
+
+
+def extract_mrz_any_layout(img: np.ndarray) -> PageOcr:
+    """Read a TD3 MRZ from an otherwise unknown passport-page layout.
+
+    No visual-zone fields are returned because their locations are issuer
+    specific. The caller can therefore perform deterministic MRZ validation
+    without claiming visual-field or template verification.
+    """
+    candidates: list[tuple[float, str, float, list[int]]] = []
+    for b in detect_boxes(img):
+        text = normalise_mrz_text(b.text)
+        valid_fraction = sum(ch.isalnum() or ch == "<" for ch in text) / max(1, len(text))
+        if len(text) >= 30 and valid_fraction > 0.95:
+            candidates.append((b.cy, text, b.conf, [int(b.x0), int(b.y0), int(b.x1 - b.x0), int(b.y1 - b.y0)]))
+    candidates.sort(key=lambda row: row[0])
+    pairs = [(a, b) for a, b in zip(candidates, candidates[1:])]
+    if pairs:
+        a, b = max(pairs, key=lambda pair: len(pair[0][1]) + len(pair[1][1]))
+        return PageOcr([], [a[1], b[1]], [a[2], b[2]], [a[3], b[3]])
+    return PageOcr([], ["", ""], [0.0, 0.0], [[], []])
+
+
+def extract_generic_text(img: np.ndarray) -> list[OcrField]:
+    """Return reading-order OCR lines for non-template identity documents."""
+    boxes = sorted(detect_boxes(img), key=lambda b: (round(b.cy / max(20, b.y1 - b.y0)), b.x0))
+    return [OcrField(f"text_line_{i:02d}", "VIZ", b.text, b.text.strip() or None, b.conf,
+                     [int(b.x0), int(b.y0), int(b.x1 - b.x0), int(b.y1 - b.y0)]) for i, b in enumerate(boxes[:40], 1)]

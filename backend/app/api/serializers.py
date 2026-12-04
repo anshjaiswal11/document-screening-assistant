@@ -8,6 +8,7 @@ from app.core.security import can_see_pii
 from app.database.models import (Document, ExtractedField, FaceCheck, ForensicFinding, OfficerReview, RiskAssessment,
                                  ScreeningCase, User, ValidationResult)
 from app.modules.classification import template as T
+from app.modules.confidence.engine import MODEL_VERSION as CONFIDENCE_MODEL_VERSION, assess as assess_confidence
 from app.modules.ocr_mrz.mrz import MRZResult
 from app.orchestration.pipeline import effective_views, parse_effective_mrz
 
@@ -91,7 +92,7 @@ def build_results(db: Session, case: ScreeningCase, user: User) -> dict:
     doc = current_doc(case)
     out: dict = {"case": case_summary(db, case, user), "pii_redacted": not pii, "steps": case.pipeline_steps or [],
                  "limitations": LIMITATIONS, "document": None, "documents": [], "fields": [], "mrz": None, "checks": [],
-                 "forensics": None, "face": None, "risk": None, "reviews": []}
+                 "forensics": None, "face": None, "risk": None, "confidence": None, "reviews": []}
     if not doc:
         return out
     sens = sensitive_values(doc) if not pii else set()
@@ -148,6 +149,11 @@ def build_results(db: Session, case: ScreeningCase, user: User) -> dict:
         out["checks"].append({"id": r.check_id, "check_type": r.check_type, "dimension": r.dimension, "title": r.title,
                               "status": r.status, "message": msg, "source": r.source, "rule_version": r.rule_version,
                               "evidence": ev or None, "checked_at": r.checked_at.isoformat() + "Z"})
+    from app.orchestration.pipeline import _checks_from_rows
+    confidence = assess_confidence(doc.fields, _checks_from_rows(rows))
+    out["confidence"] = {"level": confidence.level, "score": confidence.score, "signal": confidence.signal,
+                         "message": confidence.message, "factors": confidence.factors, "model_version": CONFIDENCE_MODEL_VERSION,
+                         "disclaimer": "Evidence quality only — not a probability that the document is genuine or fake."}
     # forensics
     fnds = db.execute(select(ForensicFinding).where(ForensicFinding.document_id == doc.id)).scalars().all()
     ela_check = next((c for c in out["checks"] if c["id"] == "forensics_ela"), None)

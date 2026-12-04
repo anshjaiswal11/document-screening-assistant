@@ -42,12 +42,6 @@ def upload(client, headers, data, name="scan.jpg"):
     return r.json()["case_id"]
 
 
-def submit_demo(client, headers, variant):
-    r = client.post(f"/api/v1/demo/samples/{variant}/submit", headers=headers)
-    assert r.status_code == 202, r.text
-    return r.json()["case_id"]
-
-
 def results(client, headers, case_id):
     r = client.get(f"/api/v1/cases/{case_id}/results", headers=headers)
     assert r.status_code == 200, r.text
@@ -60,16 +54,13 @@ def checks_of(res):
 
 @pytest.fixture(scope="module")
 def core(client, auth):
-    """The 5 core demo variants, processed once. Uploaded through POST /cases (registry_unavailable needs
-    its demo flag, so it goes through the demo-submit endpoint, which uses the same pipeline)."""
+    """Core synthetic variants, uploaded through the same public intake endpoint."""
     from app.synthetic import samples
     out, sent = {}, {}
     for v in ("clean", "bad_check_digit", "edited_name", "blurry"):
         data, _ = samples.sample_bytes(v)
         sent[v] = data
         out[v] = upload(client, auth["officer"], data, f"{v}.jpg")
-    out["registry_unavailable"] = submit_demo(client, auth["officer"], "registry_unavailable")
-    sent["registry_unavailable"] = samples.sample_bytes("registry_unavailable")[0]
     summaries = {v: wait_done(client, auth["officer"], cid) for v, cid in out.items()}
     return {"ids": out, "summary": summaries, "sent": sent}
 
@@ -113,15 +104,20 @@ def test_clean_checks_all_good(client, auth, core):
     assert not bad, bad
     assert ch["forensics_ela"]["status"] == "PASS" and ch["registry_lookup"]["status"] == "PASS"
     assert ch["face_comparison"]["status"] == "NOT_APPLICABLE"
+    assert res["confidence"]["level"] == "GOOD"
+    assert res["confidence"]["signal"] == "NO_CONFIGURED_FINDINGS"
+    assert "not a probability" in res["confidence"]["disclaimer"]
 
 
 def test_bad_check_digit_fails_mrz_digit(client, auth, core):
     s = core["summary"]["bad_check_digit"]
     assert s["status"] == "REVIEW_REQUIRED" and s["priority"] == "HIGH"
-    ch = checks_of(results(client, auth["officer"], core["ids"]["bad_check_digit"]))
+    res = results(client, auth["officer"], core["ids"]["bad_check_digit"])
+    ch = checks_of(res)
     assert ch["mrz_cd_passport_number"]["status"] == "FAIL"
     assert ch["mrz_cd_date_of_birth"]["status"] == "PASS"
     assert ch["xc_surname"]["status"] == "PASS"  # a check-digit error is not a VIZ/MRZ mismatch
+    assert res["confidence"]["signal"] == "POSSIBLE_TAMPER_OR_MISMATCH"
 
 
 def test_edited_name_fails_surname_crosscheck(client, auth, core):
@@ -145,15 +141,8 @@ def test_blurry_requires_recapture_with_inconclusive_downstream(client, auth, co
         assert ch[cid]["status"] == "INCONCLUSIVE", cid
     assert not res["fields"]  # no unreliable OCR output was produced
     assert not any(c["status"] == "FAIL" and c["dimension"] != "capture_quality" for c in res["checks"])
-
-
-def test_registry_unavailable_is_not_a_fraud_signal(client, auth, core):
-    s = core["summary"]["registry_unavailable"]
-    assert s["priority"] == "LOW" and s["status"] == "REVIEW_REQUIRED" and s["complete"] is False
-    res = results(client, auth["officer"], core["ids"]["registry_unavailable"])
-    assert checks_of(res)["registry_lookup"]["status"] == "UNAVAILABLE"
-    assert [u["check_id"] for u in res["risk"]["unresolved"]] == ["registry_lookup"]
-    assert not any(c["status"] == "FAIL" for c in res["checks"])
+    assert res["confidence"]["level"] == "INSUFFICIENT"
+    assert res["confidence"]["score"] == 0
 
 
 def test_original_stored_unchanged(client, auth, core):
@@ -209,7 +198,6 @@ def test_auditor_cannot_create_review_or_get_image(client, auth, core):
                        json={"outcome": "NO_ISSUES_FOUND", "rationale": "auditors may not review"}).status_code == 403
     assert client.get(f"/api/v1/cases/{cid}/image?kind=original", headers=a).status_code == 403
     assert client.get(f"/api/v1/cases/{cid}/image?kind=rectified", headers=a).status_code == 403
-    assert client.post(f"/api/v1/demo/samples/clean/submit", headers=a).status_code == 403
 
 
 def test_auditor_results_are_redacted(client, auth, core):
@@ -257,7 +245,7 @@ def test_unknown_case_404(client, auth):
 
 # ------------------------------------------------------------------ review
 def test_review_requires_rationale_of_10_chars(client, auth, core):
-    cid = core["ids"]["registry_unavailable"]
+    cid = core["ids"]["clean"]
     h = auth["officer"]
     assert client.post(f"/api/v1/cases/{cid}/review", headers=h, json={"outcome": "NO_ISSUES_FOUND", "rationale": "short"}).status_code == 422
     assert client.post(f"/api/v1/cases/{cid}/review", headers=h, json={"outcome": "NO_ISSUES_FOUND", "rationale": "9 chars!!"}).status_code == 422

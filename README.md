@@ -1,5 +1,19 @@
 # Document Screening Assistant — AI-based fake identity & travel document screening (demo prototype)
 
+## SIH26188 extension — what was added
+
+This project is being extended for the **AI-Based Fake Identity & Document Screening System** problem statement. New work adds a generic Indian-ID path alongside passport MRZ processing:
+
+- generic full-page OCR for unknown layouts instead of blocking analysis on a fixed passport template;
+- Aadhaar, PAN, passport, voter-ID and driving-licence routing from OCR markers;
+- PAN format validation and Aadhaar Verhoeff checksum validation when a readable full number is present;
+- per-field OCR confidence and evidence regions; quality warnings are advisory for generic identity documents;
+- downloaded training resources under `model-work/datasets/external/`: KYC image/text samples for document routing, synthetic profiles for safe format tests, and synthetic Indian PII text for redaction evaluation.
+
+### Model-training approach
+
+The KYC image dataset is used for **document-type/layout routing** only. A lightweight classifier should first select Aadhaar/PAN/passport/voter-ID extraction rules, then OCR reads fields and deterministic validators check their structure. The synthetic profile dataset supplies safe PAN/Aadhaar-format test values; the PII benchmark validates redaction after OCR. None of these datasets provides verified genuine-versus-forged labels, so the app does not claim that an image is “100% original”. Authenticity requires authorised issuer verification plus a separately consented, labelled tamper dataset.
+
 A **decision-support** tool for document officers. It reads a passport data page, validates it, shows *exactly* what it found and what it could not check, and hands the case to a human. It never accepts, refuses or accuses on its own.
 
 > **Demo build.** All documents are **synthetic** (fictional people, ICAO test State code `UTO`, illustrated portraits, visible "DEMO - SYNTHETIC DATA" banner). No real personal data is used, scraped or stored.
@@ -25,7 +39,7 @@ Statuses used everywhere: `PASS`, `FAIL`, `REVIEW`, `INCONCLUSIVE`, `UNAVAILABLE
 
 ## Quick start (Windows, no admin rights needed)
 
-Requirements: Python 3.10+, Node 18+ (checked with Python 3.11, Node 22). Everything installs inside this folder.
+Requirements: Python **3.10–3.12** and Node 18+ (checked with Python 3.11, Node 22). Everything installs inside this folder. Python 3.13+ is not yet supported by the pinned RapidOCR/ONNX runtime.
 
 ```powershell
 .\setup.ps1        # venv + pip install + npm install + build + calibrate + seed demo cases (one time)
